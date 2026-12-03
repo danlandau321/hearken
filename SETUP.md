@@ -1,13 +1,17 @@
 # Hearken: setup and details
 
-## Setup (Apple Silicon Mac)
+## Getting the app
+
+Most people should just download it: see [DOWNLOAD.md](DOWNLOAD.md). The app in Applications on my own Mac is that same download.
+
+## Working on the code (Apple Silicon Mac)
 
 ```
-git clone <this repo> ~/listen
+git clone https://github.com/danlandau321/hearken ~/listen
 ~/listen/setup.sh
 ```
 
-That installs the tools, builds **Hearken** into Applications, and adds the `hearken` command.
+That installs the tools and adds the `hearken` command for Terminal. To try the window from the code: `~/listen/.venv/bin/python ~/listen/shared/hearken_window.py`.
 
 ## Using it
 
@@ -40,7 +44,7 @@ These live in `refs.py` (references) and `listen.py` (everything else).
 ## Where things are
 
 - `listen.py`, `refs.py`: the tool. `listen` is the launcher.
-- `app/Hearken.swift`: the window. `app/build.sh` rebuilds the app. `app/icon/draw.swift` draws the icon.
+- `shared/`: the window (`index.html` is the screen, `hearken_window.py` connects it to the engine). `app/icon/draw.swift` draws the icon.
 - The Kokoro voice model (about 330 MB) is cached in `~/.cache/huggingface`; after the first run no network is needed.
 
 ## Limits
@@ -49,7 +53,7 @@ These live in `refs.py` (references) and `listen.py` (everything else).
 - Word documents have no fixed page numbers, so page ranges apply to PDFs only.
 - About 7 minutes of audio per minute of work on an M-series MacBook Air.
 
-## The shared Mac/PC version (in progress)
+## How the apps are built
 
 - `shared/` holds one window for both systems (`index.html` is the screen, `hearken_window.py` connects it to the engine).
 - It uses the "lean" voice engine (`--engine lean`): the same Kokoro voice played by ONNX Runtime instead of PyTorch, which makes the app far smaller. `requirements-lean.txt` lists what it needs.

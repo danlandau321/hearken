@@ -9,5 +9,5 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 ln -sf "$PWD/listen" /opt/homebrew/bin/hearken
 ln -sf "$PWD/listen" /opt/homebrew/bin/listen
-./app/build.sh                    # builds /Applications/Hearken.app
-echo "Done. Open Hearken from Applications. The first run downloads the voice (about 330 MB)."
+uv pip install --python .venv/bin/python pywebview kokoro-onnx imageio-ffmpeg
+echo "Done. Try: hearken some.pdf --text"

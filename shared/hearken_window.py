@@ -138,6 +138,13 @@ def main():
             api.js("done", False, f"{Path(path).name} is not a PDF or Word document.", "")
 
     def bind(win):
+        if MAC:                                  # open in front of other windows
+            try:
+                from AppKit import NSApp, NSRunningApplication
+                NSApp.activateIgnoringOtherApps_(True)
+                NSRunningApplication.currentApplication().activateWithOptions_(3)
+            except Exception:
+                pass
         for name in ("dragenter", "dragstart", "dragover"):
             getattr(win.dom.document.events, name).__iadd__(DOMEventHandler(lambda e: None, True, True))
         win.dom.document.events.drop += DOMEventHandler(on_drop, True, True)

@@ -6,7 +6,7 @@
 
 ## What it is
 
-A small Mac app that turns Bible Student documents into audio. I drop in a PDF or Word document (or paste a link), optionally pick the pages, and it gives me an MP3 I can listen to.
+A small app for Windows and Mac that turns Bible Student documents into audio. I drop in a PDF or Word document (or paste a link), optionally pick the pages, and it gives me an MP3 I can listen to.
 
 It reads the text in the right order even on two- and three-column pages, skips page headers, footnotes and tables, and says references the way a person would. "Heb 10:35-38 KJV" becomes "Hebrews ten, thirty-five through thirty-eight, King James Version", and "R2792:3" becomes "Reprint twenty-seven ninety-two, paragraph three".
 
@@ -17,8 +17,8 @@ I wanted to listen to study material, like the daily Manna comments and books su
 ## What it's built with
 
 - Python, with PyMuPDF4LLM to read PDFs and python-docx to read Word files
-- Kokoro (the `af_heart` voice) for the speech, running entirely on the Mac, and ffmpeg to make the MP3
-- A Swift (SwiftUI) window for the app itself
+- Kokoro (the `af_heart` voice) for the speech, running entirely on your own computer, and ffmpeg to make the MP3
+- One window for both Windows and Mac, made with pywebview, and packaged with PyInstaller
 - Claude Code, which wrote the code with me
 
 Setup steps, options and the full list of reading rules are in [SETUP.md](SETUP.md).
