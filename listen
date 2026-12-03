@@ -1,0 +1,3 @@
+#!/bin/bash
+# listen <file.pdf>  --  PDF to MP3 in the Google Drive "Listen" folder.
+exec "$HOME/listen/.venv/bin/python" "$HOME/listen/listen.py" "$@"

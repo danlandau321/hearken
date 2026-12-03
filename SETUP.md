@@ -1,0 +1,50 @@
+# Hearken: setup and details
+
+## Setup (Apple Silicon Mac)
+
+```
+git clone <this repo> ~/listen
+~/listen/setup.sh
+```
+
+That installs the tools, builds **Hearken** into Applications, and adds the `hearken` command.
+
+## Using it
+
+- **App:** open Hearken, drop in a PDF or Word document (or paste a web address or file path), optionally type pages, press Make Audio. The MP3 goes to the Desktop.
+- **Terminal:** `hearken file.pdf`, `hearken book.pdf 3-5`, `hearken https://example.org/file.pdf "pages 10-12"`.
+
+| Option | What it does |
+| --- | --- |
+| `--text` | Print the cleaned text and stop. Use it to check what will be read. |
+| `--pages 3-5` | Only these pages, by the number printed on the page (also `1-4,9`). |
+| `--file-pages` | Count pages from the start of the file instead. |
+| `--speed 1.2` | Speak faster or slower. |
+| `--voice af_bella` | Another Kokoro voice. |
+| `--keep-references` | Also read a reference list at the end of a paper. |
+| `--out ~/Desktop` | Where to save. Without it, the MP3 goes to `My Drive/Listen` in Google Drive for desktop. |
+
+## Reading rules
+
+- Columns are read in order; running headers, page numbers, footnotes, `{1}` source notes, figures, tables and captions are skipped.
+- Words hyphenated across lines, columns or pages are rejoined. Invisible hyphenation "spaces" (dis ci ples) are removed.
+- A line break with no punctuation is read as a full stop. `--` is an em dash.
+- Scripture: `Heb 10:35-38 KJV` is "Hebrews ten, thirty-five through thirty-eight, King James Version". Verse numbers like `(36)` inside an announced passage are dropped.
+- `Z. '01-118` is "Zion's Watch Tower, nineteen oh one, page one eighteen".
+- `R2792:3` is "Reprint twenty-seven ninety-two, paragraph three".
+- `A124` to `F...` are "Volume one, page one twenty-four" through Volume six. `Q`, `T`, `CR`, `HG`, `NS`, `OV`, `PD`, `PT`, `SM` follow the standard legend.
+- `G5281` is "Strong's Greek fifty-two eighty-one"; `H` numbers are Strong's Hebrew.
+
+These live in `refs.py` (references) and `listen.py` (everything else).
+
+## Where things are
+
+- `listen.py`, `refs.py`: the tool. `listen` is the launcher.
+- `app/Hearken.swift`: the window. `app/build.sh` rebuilds the app. `app/icon/draw.swift` draws the icon.
+- The Kokoro voice model (about 330 MB) is cached in `~/.cache/huggingface`; after the first run no network is needed.
+
+## Limits
+
+- Scanned PDFs (pictures of pages) have no text to read.
+- Word documents have no fixed page numbers, so page ranges apply to PDFs only.
+- About 7 minutes of audio per minute of work on an M-series MacBook Air.

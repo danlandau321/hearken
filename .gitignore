@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+last-run.log
+.DS_Store
+app/icon/draw
+app/icon/Hearken.iconset/
