@@ -1,0 +1,86 @@
+"""End-to-end check used by the automatic builds.
+
+  python tests/smoke.py                      test the source code
+  python tests/smoke.py path/to/Hearken.exe  test a packaged app
+
+Makes a two-column PDF and a Word file, checks the cleaned text, then makes
+a short MP3 with the lean voice."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ENGINE = [sys.argv[1], "--cli"] if len(sys.argv) > 1 else [sys.executable, str(ROOT / "listen.py")]
+
+LEFT = ("Because thou hast kept the word of My patience, I also will keep thee from the hour "
+        "of temptation. This is the special reward of those who are running the race with "
+        "patient endurance in the present time. See Z. '01-118 R2792:3 for more on this sub-\n"
+        "ject of patience.")
+RIGHT = ("Heb 10:35-38 KJV says we have need of patience. (36) The second column must be read "
+         "after the first one--never line by line across the page. Compare A124 and G5281.")
+
+
+def run(*args):
+    r = subprocess.run(ENGINE + list(args), capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
+    if r.returncode != 0:
+        sys.exit(f"FAILED {args}\n--- stdout\n{r.stdout[-3000:]}\n--- stderr\n{r.stderr[-3000:]}")
+    return r.stdout
+
+
+def expect(text, *phrases):
+    flat = " ".join(text.split())
+    for p in phrases:
+        if p not in flat:
+            sys.exit(f"MISSING: {p!r}\n--- got\n{text}")
+
+
+def main():
+    import docx
+    import pymupdf
+    tmp = Path(tempfile.mkdtemp())
+
+    pdf = tmp / "two column.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_textbox(pymupdf.Rect(72, 60, 540, 90), "A Study in Patience", fontsize=18, align=1)
+    page.insert_textbox(pymupdf.Rect(60, 110, 295, 500), LEFT, fontsize=11, align=3)
+    page.insert_textbox(pymupdf.Rect(317, 110, 552, 500), RIGHT, fontsize=11, align=3)
+    page.insert_textbox(pymupdf.Rect(280, 750, 332, 770), "17", fontsize=9, align=1)
+    doc.save(pdf)
+    text = run(str(pdf), "--text")
+    expect(text,
+           "Zion's Watch Tower, nineteen oh one, page one eighteen",
+           "Reprint twenty-seven ninety-two, paragraph three",
+           "subject of patience",
+           "Hebrews ten, thirty-five through thirty-eight, King James Version",
+           "one—never line by line",
+           "Volume one, page one twenty-four",
+           "Strong's Greek fifty-two eighty-one")
+    flat = " ".join(text.split())
+    assert flat.index("subject of patience") < flat.index("Hebrews ten"), "columns out of order"
+    assert "(36)" not in flat, "verse number not dropped"
+    print("PDF text: ok")
+
+    word = tmp / "study.docx"
+    d = docx.Document()
+    d.add_heading("The Word of My Patience", 1)
+    d.add_paragraph("We have need of patience (1 Thess. 2:11; Rom. 2:4)")
+    d.add_paragraph("If ever patient endurance was necessary it is necessary now. Let us "
+                    "run with patience the race that is set before us, looking unto Jesus.")
+    d.save(word)
+    expect(run(str(word), "--text"), "The Word of My Patience",
+           "First Thessalonians two, eleven; Romans two, four")
+    print("Word text: ok")
+
+    out = tmp / "out"
+    log = run(str(word), "--out", str(out), "--engine", "lean")
+    mp3 = out / "study.mp3"
+    assert mp3.is_file() and mp3.stat().st_size > 20_000, f"no usable MP3\n{log}"
+    print(f"Audio: ok ({mp3.stat().st_size // 1000} KB)")
+    print("ALL CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    main()

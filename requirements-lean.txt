@@ -1,0 +1,12 @@
+# The lean build: same voice, no PyTorch. Used by the shared Mac/PC app.
+kokoro-onnx
+misaki
+num2words
+spacy
+phonemizer-fork
+espeakng-loader
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+pymupdf4llm
+python-docx
+numpy
+pywebview

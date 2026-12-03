@@ -1,0 +1,103 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Hearken</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 13px -apple-system, "Segoe UI", system-ui, sans-serif; color: #fff;
+    background: linear-gradient(135deg, #4a40c4 0%, #242a78 50%, #0f1440 100%) fixed;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 22px 30px 14px; user-select: none; -webkit-user-select: none; cursor: default;
+  }
+  img.logo { width: 92px; height: 92px; }
+  h1 { font: bold 34px Georgia, "Times New Roman", serif; margin: 10px 0 8px; }
+  .tag { color: rgba(255,255,255,.75); margin-bottom: 16px; text-align: center; }
+  .drop {
+    width: 100%; padding: 18px 10px; text-align: center; border-radius: 14px;
+    border: 1.5px dashed rgba(255,255,255,.35); background: rgba(255,255,255,.07);
+  }
+  .drop.over { border-color: #ffc85c; background: rgba(255,255,255,.16); }
+  .drop svg { width: 28px; height: 28px; stroke: #ffc85c; fill: none; stroke-width: 1.6; }
+  .drop .name { font-weight: 600; font-size: 14px; margin: 6px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.gold, button.gold { color: #ffc85c; background: none; border: 0; font: inherit; cursor: pointer; padding: 0; }
+  input {
+    width: 100%; margin-top: 12px; padding: 9px 12px; border-radius: 9px; color: #fff; font: inherit;
+    background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.18); outline: none;
+    user-select: text; -webkit-user-select: text;
+  }
+  input:focus { border-color: #ffc85c; }
+  input::placeholder { color: rgba(255,255,255,.45); }
+  .label { align-self: flex-start; font-weight: 600; font-size: 12px; color: rgba(255,255,255,.85); margin-top: 14px; }
+  .label + input { margin-top: 5px; }
+  .hint { font-size: 11px; color: rgba(255,255,255,.6); margin-top: 5px; line-height: 1.35; }
+  button.go {
+    width: 100%; margin-top: 16px; padding: 10px; border: 0; border-radius: 10px; cursor: pointer;
+    background: #ffc85c; color: #0f1440; font: 600 15px -apple-system, "Segoe UI", system-ui, sans-serif;
+  }
+  button.go:disabled { opacity: .35; cursor: default; }
+  .bar { width: 100%; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); margin-top: 20px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: #ffc85c; transition: width .3s; }
+  .row { width: 100%; display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: rgba(255,255,255,.8); }
+  .status { margin-top: 12px; font-size: 12px; text-align: center; color: rgba(255,255,255,.85); }
+  .status.bad { color: #ff9a8c; }
+  .links { margin-top: 10px; display: flex; gap: 18px; font-weight: 600; }
+  .foot { margin-top: auto; padding-top: 12px; font-size: 11px; color: rgba(255,255,255,.5); }
+  .hidden { display: none !important; }
+</style></head>
+<body>
+  <img class="logo" src="icon.png" alt="">
+  <h1>Hearken</h1>
+  <div class="tag">Turns Bible Student documents into audio you can listen to.</div>
+
+  <div class="drop" id="drop">
+    <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+    <div class="name" id="name">Drop a PDF or Word document here</div>
+    <button class="gold" id="choose" onclick="choose()">or choose a file…</button>
+  </div>
+
+  <input id="link" placeholder="…or paste a web address (URL) or file path" oninput="refresh()">
+  <div class="label">Pages (optional)</div>
+  <input id="pages" placeholder="Whole document">
+  <div class="hint">Leave blank to hear the whole document. To hear only part, type the page numbers printed on the pages, like 3-5. A book's page 3 is often not the file's third page.</div>
+
+  <button class="go" id="go" onclick="go()" disabled>Make Audio</button>
+  <div id="working" class="hidden" style="width:100%">
+    <div class="bar"><div id="fill"></div></div>
+    <div class="row"><span id="progress">Reading the document…</span><button class="gold" onclick="pywebview.api.stop()">Stop</button></div>
+  </div>
+  <div class="status hidden" id="status"></div>
+  <div class="links hidden" id="links">
+    <button class="gold" id="play" onclick="pywebview.api.play()">Play</button>
+    <button class="gold" onclick="pywebview.api.reveal()">Show in folder</button>
+  </div>
+
+  <div class="foot">Questions or problems? Contact Dan at dan@danlandau.net.</div>
+
+<script>
+  let file = null;
+  const $ = id => document.getElementById(id);
+  function refresh() { $('go').disabled = !(file || $('link').value.trim()); }
+  function setFile(path) {            // called from Python too (drag and drop)
+    file = path; $('link').value = '';
+    $('name').textContent = path.split(/[\\/]/).pop();
+    $('choose').textContent = 'choose a different file…';
+    $('status').classList.add('hidden'); $('links').classList.add('hidden'); refresh();
+  }
+  async function choose() { const p = await pywebview.api.choose(); if (p) setFile(p); }
+  function go() {
+    $('go').classList.add('hidden'); $('working').classList.remove('hidden');
+    $('status').classList.add('hidden'); $('links').classList.add('hidden');
+    $('fill').style.width = '0'; $('progress').textContent = 'Reading the document…';
+    pywebview.api.start($('link').value.trim() || file, $('pages').value.trim());
+  }
+  function progress(pct, text) { $('fill').style.width = pct + '%'; $('progress').textContent = text; }
+  function done(ok, text, playLabel) {
+    $('working').classList.add('hidden'); $('go').classList.remove('hidden');
+    $('status').textContent = text; $('status').className = 'status' + (ok === false ? ' bad' : '');
+    if (ok) { $('play').textContent = playLabel; $('links').classList.remove('hidden'); }
+  }
+  const d = $('drop');
+  ['dragenter', 'dragover'].forEach(e => document.addEventListener(e, () => d.classList.add('over')));
+  ['dragleave', 'drop'].forEach(e => document.addEventListener(e, () => d.classList.remove('over')));
+</script>
+</body></html>

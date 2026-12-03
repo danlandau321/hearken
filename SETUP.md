@@ -48,3 +48,12 @@ These live in `refs.py` (references) and `listen.py` (everything else).
 - Scanned PDFs (pictures of pages) have no text to read.
 - Word documents have no fixed page numbers, so page ranges apply to PDFs only.
 - About 7 minutes of audio per minute of work on an M-series MacBook Air.
+
+## The shared Mac/PC version (in progress)
+
+- `shared/` holds one window for both systems (`index.html` is the screen, `hearken_window.py` connects it to the engine).
+- It uses the "lean" voice engine (`--engine lean`): the same Kokoro voice played by ONNX Runtime instead of PyTorch, which makes the app far smaller. `requirements-lean.txt` lists what it needs.
+- `shared/Hearken.spec` packages it with PyInstaller; `shared/hearken.iss` makes the Windows installer.
+- GitHub builds and tests the Windows installer: Actions tab > "Windows build" > Run workflow. The installer appears under that run's Artifacts.
+- `tests/smoke.py` is the check the build runs: a two-column PDF, a Word file and a short MP3.
+- On Windows, old `.doc` and `.rtf` files are not supported; `.docx` and PDF are.

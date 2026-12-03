@@ -5,3 +5,8 @@ last-run.log
 .DS_Store
 app/icon/draw
 app/icon/Hearken.iconset/
+models/
+.venv-lean/
+dist/
+build/
+installer/

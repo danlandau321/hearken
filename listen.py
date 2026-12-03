@@ -259,6 +259,9 @@ def extract_document(path: Path):
     else:
         import docx
         with tempfile.TemporaryDirectory() as tmp:
+            if suffix != ".docx" and sys.platform != "darwin":
+                sys.exit(f"{path.name}: on this computer only .docx Word files can be read. "
+                         "Open it in Word and save it as .docx.")
             if suffix != ".docx":                # old .doc, .rtf, .odt: let the Mac convert
                 converted = Path(tmp) / "converted.docx"
                 r = subprocess.run(["textutil", "-convert", "docx", "-output", str(converted),
@@ -458,19 +461,89 @@ def _model_cached() -> bool:
         bool(glob.glob(str(snap / "*" / "voices" / "*.pt")))
 
 
-def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float):
+def app_folder() -> Path:
+    """Where our own files live: next to this script, or inside the packaged app."""
+    return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+
+LEAN_MODEL = app_folder() / "models" / "kokoro-v1.0.onnx"
+LEAN_VOICES = app_folder() / "models" / "voices-v1.0.bin"
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}   # no console flash
+
+
+def ffmpeg_path() -> str:
+    """The system's ffmpeg if there is one, otherwise the copy that ships with the app."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        sys.exit("ffmpeg is missing, so the MP3 can't be made.")
+
+
+def default_engine() -> str:
+    """'lean' (small ONNX player) when its voice files are present, else 'full'."""
+    choice = os.environ.get("HEARKEN_ENGINE")
+    if choice in ("lean", "full"):
+        return choice
+    try:
+        import importlib.util
+        if importlib.util.find_spec("kokoro") and importlib.util.find_spec("torch"):
+            return "full"
+    except Exception:
+        pass
+    return "lean"
+
+
+def make_voice(engine: str, voice: str, speed: float):
+    """Return a function: text -> list of float32 audio arrays at 24 kHz.
+
+    Both engines run the same Kokoro voice and the same pronunciation step
+    (misaki); they differ only in the software that plays the voice model.
+      full: PyTorch (the original, large)
+      lean: ONNX Runtime (small; what the shared Mac/PC app ships with)"""
+    import warnings
+    warnings.filterwarnings("ignore")
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")   # plain HTTPS downloads
+
+    if engine == "lean":
+        import logging
+        logging.getLogger("kokoro_onnx").setLevel(logging.ERROR)
+        from kokoro_onnx import Kokoro
+        from misaki import en, espeak
+        if not LEAN_MODEL.is_file() or not LEAN_VOICES.is_file():
+            sys.exit(f"The voice files are missing from {LEAN_MODEL.parent}.")
+        g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))
+        kokoro = Kokoro(str(LEAN_MODEL), str(LEAN_VOICES))
+
+        def lean_chunk(text):
+            phonemes, _ = g2p(text)
+            if not phonemes.strip():
+                return []
+            audio, _rate = kokoro.create(phonemes, voice=voice, speed=speed, is_phonemes=True)
+            return [audio]
+        return lean_chunk
+
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    if _model_cached():
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")   # no network once downloaded
+    from kokoro import KPipeline
+    pipeline = KPipeline(lang_code="a", repo_id=MODEL_REPO)
+
+    def full_chunk(text):
+        return [r.audio.detach().cpu().numpy()
+                for r in pipeline(text, voice=voice, speed=speed, split_pattern=None)
+                if r.audio is not None]
+    return full_chunk
+
+
+def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float, engine: str = "full"):
     """Speak every paragraph and stream the audio into an MP3. Returns seconds."""
     import numpy as np
 
-    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
-    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")   # plain HTTPS downloads
-    if _model_cached():
-        os.environ.setdefault("HF_HUB_OFFLINE", "1")   # no network once downloaded
-    import warnings
-    warnings.filterwarnings("ignore")
-    from kokoro import KPipeline
-
-    pipeline = KPipeline(lang_code="a", repo_id=MODEL_REPO)
+    voice_chunk = make_voice(engine, voice, speed)
 
     jobs = []                                    # (text, pause_after_seconds)
     for kind, text in paras:
@@ -481,20 +554,17 @@ def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float):
     total_chars = sum(len(c) for c, _ in jobs) or 1
 
     ffmpeg = subprocess.Popen(
-        ["ffmpeg", "-loglevel", "error", "-y",
+        [ffmpeg_path(), "-loglevel", "error", "-y",
          "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", "-i", "pipe:0",
          "-codec:a", "libmp3lame", "-b:a", "64k",
          "-metadata", f"title={title}", "-metadata", "artist=Hearken",
          "-metadata", "genre=Speech", "-id3v2_version", "3", str(mp3_path)],
-        stdin=subprocess.PIPE)
+        stdin=subprocess.PIPE, **NO_WINDOW)
 
     def speak(text):
         n = 0
-        for result in pipeline(text, voice=voice, speed=speed, split_pattern=None):
-            audio = result.audio
-            if audio is None:
-                continue
-            pcm = (np.clip(audio.detach().cpu().numpy(), -1, 1) * 32767).astype("<i2")
+        for audio in voice_chunk(text):
+            pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
             ffmpeg.stdin.write(pcm.tobytes())
             n += len(pcm)
         return n
@@ -545,6 +615,9 @@ def drive_folder() -> Path:
     if os.environ.get("LISTEN_DIR"):
         return Path(os.environ["LISTEN_DIR"]).expanduser()
     roots = sorted(glob.glob(str(Path.home() / "Library/CloudStorage/GoogleDrive-*/My Drive")))
+    if not roots and sys.platform != "darwin":
+        desktop = Path.home() / "Desktop"
+        return desktop if desktop.is_dir() else Path.home()
     if not roots:
         sys.exit("Google Drive for desktop isn't running or signed in, so there is "
                  "no Drive folder to save to.\nOpen Google Drive from Applications, "
@@ -594,10 +667,21 @@ def fetch_pdf(url: str, folder: Path) -> Path:
         name += ".pdf"
     dest = folder / name
     print("Downloading the document ...", file=sys.stderr)
-    r = subprocess.run(["curl", "-fsSL", "--max-time", "300", "-A", "Mozilla/5.0",
-                        "-o", str(dest), url], capture_output=True, text=True)
-    if r.returncode != 0 or not dest.is_file():
-        sys.exit(f"Couldn't download that link. {r.stderr.strip()}")
+    try:
+        r = subprocess.run(["curl", "-fsSL", "--max-time", "300", "-A", "Mozilla/5.0",
+                            "-o", str(dest), url], capture_output=True, text=True, **NO_WINDOW)
+        ok, why = r.returncode == 0, r.stderr.strip()
+    except FileNotFoundError:                    # no curl: use Python's own downloader
+        import urllib.request
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=300) as resp, open(dest, "wb") as f:
+                shutil.copyfileobj(resp, f)
+            ok, why = True, ""
+        except Exception as e:                   # noqa: BLE001
+            ok, why = False, str(e)
+    if not ok or not dest.is_file():
+        sys.exit(f"Couldn't download that link. {why}")
     if dest.suffix.lower() == ".pdf":
         with open(dest, "rb") as f:
             if b"%PDF" not in f.read(1024):
@@ -617,6 +701,8 @@ def main():
     ap.add_argument("--pages", help="only these pages, as numbered on the page itself, e.g. 3-5 or 1-4,9")
     ap.add_argument("--file-pages", action="store_true",
                     help="count pages from the start of the file, not as printed on the page")
+    ap.add_argument("--engine", choices=["full", "lean"], default=default_engine(),
+                    help="voice software: full (PyTorch) or lean (small ONNX player)")
     ap.add_argument("--keep-references", action="store_true", help="also read the reference list")
     ap.add_argument("--text", action="store_true", help="just print the cleaned text; make no audio")
     args = ap.parse_args()
@@ -694,7 +780,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp_mp3 = Path(tmp) / "out.mp3"
         t0 = time.time()
-        seconds = synthesize(paras, tmp_mp3, title, args.voice, args.speed)
+        seconds = synthesize(paras, tmp_mp3, title, args.voice, args.speed, args.engine)
         existed = final.exists()
         shutil.copyfile(tmp_mp3, final)          # only a finished file reaches Drive
     size = final.stat().st_size / 1e6
@@ -705,8 +791,17 @@ def main():
         print(f"  On your phone: Google Drive app > Files > {DRIVE_FOLDER_NAME}.")
 
 
-if __name__ == "__main__":
+def run():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     try:
         main()
     except KeyboardInterrupt:
         sys.exit("\nStopped.")
+
+
+if __name__ == "__main__":
+    run()
