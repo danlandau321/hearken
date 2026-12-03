@@ -117,6 +117,27 @@ class Api:
                 subprocess.run(["open", "-R", str(self.result)])
 
 
+def come_forward():
+    """Mac: open in front of other windows (must run on the main thread)."""
+    if not MAC:
+        return
+    try:
+        from AppKit import NSApp, NSRunningApplication
+        from PyObjCTools import AppHelper
+
+        def front():
+            NSApp.activateIgnoringOtherApps_(True)
+            NSRunningApplication.currentApplication().activateWithOptions_(3)
+            for w in NSApp.windows():
+                if w.isVisible() and w.canBecomeMainWindow():
+                    w.makeKeyAndOrderFront_(None)
+                    w.orderFrontRegardless()
+        for delay in (0.0, 0.6, 1.5):
+            AppHelper.callLater(delay, front)
+    except Exception:
+        pass
+
+
 def main():
     if "--cli" in sys.argv:                      # engine mode: no window
         sys.argv = [sys.argv[0]] + sys.argv[sys.argv.index("--cli") + 1:]
@@ -128,6 +149,7 @@ def main():
                                    width=420, height=740, resizable=False,
                                    background_color="#4a40c4")
     api.window = window
+    window.events.shown += come_forward
 
     def on_drop(event):
         files = event["dataTransfer"]["files"]
@@ -138,13 +160,7 @@ def main():
             api.js("done", False, f"{Path(path).name} is not a PDF or Word document.", "")
 
     def bind(win):
-        if MAC:                                  # open in front of other windows
-            try:
-                from AppKit import NSApp, NSRunningApplication
-                NSApp.activateIgnoringOtherApps_(True)
-                NSRunningApplication.currentApplication().activateWithOptions_(3)
-            except Exception:
-                pass
+        come_forward()
         for name in ("dragenter", "dragstart", "dragover"):
             getattr(win.dom.document.events, name).__iadd__(DOMEventHandler(lambda e: None, True, True))
         win.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
