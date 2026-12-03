@@ -2,6 +2,8 @@
 
 *"He that hath ears to hear, let him hear."*
 
+**[Download Hearken for Windows or Mac](DOWNLOAD.md)**
+
 ## What it is
 
 A small Mac app that turns Bible Student documents into audio. I drop in a PDF or Word document (or paste a link), optionally pick the pages, and it gives me an MP3 I can listen to.
