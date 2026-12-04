@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p models
-          curl -fsSL -o models/kokoro-v1.0.onnx $MODELS/kokoro-v1.0.onnx
+          curl -fsSL -o models/kokoro-v1.0.int8.onnx $MODELS/kokoro-v1.0.int8.onnx
           curl -fsSL -o models/voices-v1.0.bin $MODELS/voices-v1.0.bin
       - name: Test the engine
         run: python tests/smoke.py
@@ -69,7 +69,7 @@ jobs:
       - name: Download the voice
         run: |
           mkdir -p models
-          curl -fsSL -o models/kokoro-v1.0.onnx $MODELS/kokoro-v1.0.onnx
+          curl -fsSL -o models/kokoro-v1.0.int8.onnx $MODELS/kokoro-v1.0.int8.onnx
           curl -fsSL -o models/voices-v1.0.bin $MODELS/voices-v1.0.bin
       - name: Test the engine
         run: python tests/smoke.py

@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_all
 
 root = Path(SPECPATH).parent
 datas = [(str(root / "shared" / "index.html"), "shared"), (str(root / "shared" / "icon.png"), "shared"),
-         (str(root / "models" / "kokoro-v1.0.onnx"), "models"), (str(root / "models" / "voices-v1.0.bin"), "models")]
+         (str(root / "models" / "kokoro-v1.0.int8.onnx"), "models"), (str(root / "models" / "voices-v1.0.bin"), "models")]
 binaries, hidden = [], ["listen", "refs"]
 for pkg in ("misaki", "spacy", "en_core_web_sm", "espeakng_loader", "kokoro_onnx", "phonemizer",
             "num2words", "onnxruntime", "docx", "webview", "pymupdf", "pymupdf4llm",

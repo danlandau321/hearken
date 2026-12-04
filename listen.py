@@ -466,7 +466,7 @@ def app_folder() -> Path:
     return Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 
 
-LEAN_MODEL = app_folder() / "models" / "kokoro-v1.0.onnx"
+LEAN_MODEL = Path(os.environ.get("HEARKEN_MODEL") or app_folder() / "models" / "kokoro-v1.0.int8.onnx")
 LEAN_VOICES = app_folder() / "models" / "voices-v1.0.bin"
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}   # no console flash
 
