@@ -38,6 +38,7 @@
   input::placeholder { color: rgba(255,255,255,.45); }
   .label { align-self: flex-start; font-weight: 600; font-size: 12px; color: rgba(255,255,255,.85); margin-top: 14px; }
   .label + input { margin-top: 5px; }
+  #list { max-height: 44px; overflow: hidden; }
   .hint { font-size: 11px; color: rgba(255,255,255,.6); margin-top: 5px; line-height: 1.35; }
   button.go {
     width: 100%; margin-top: 16px; padding: 10px; border: 0; border-radius: 10px; cursor: pointer;
@@ -61,8 +62,9 @@
   <div id="filemode">
   <div class="drop" id="drop">
     <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
-    <div class="name" id="name">Drop a PDF or Word document here</div>
-    <button class="gold" id="choose" onclick="choose()">or choose a file…</button>
+    <div class="name" id="name">Drop PDF or Word documents here</div>
+    <div class="hint hidden" id="list" style="margin:0 0 4px"></div>
+    <button class="gold" id="choose" onclick="choose()">or choose files…</button>
   </div>
 
   <input id="link" placeholder="…or paste a web address (URL) or file path" oninput="refresh()">
@@ -94,11 +96,16 @@
   <div class="foot">Questions or problems? Contact Dan at dan@danlandau.net.</div>
 
 <script>
-  let file = null;
+  let files = [];
   const $ = id => document.getElementById(id);
   let pasting = false;
   function refresh() {
-    $('go').disabled = pasting ? !$('text').value.trim() : !(file || $('link').value.trim());
+    $('go').disabled = pasting ? !$('text').value.trim() : !(files.length || $('link').value.trim());
+    const many = !pasting && files.length > 1 && !$('link').value.trim();
+    $('pages').disabled = many; $('pages').style.opacity = many ? .4 : 1;
+    $('pages').placeholder = many ? 'Not used with several documents' : 'Whole document';
+    if (many) $('pages').value = '';
+    $('go').textContent = many ? 'Make ' + files.length + ' Audio Files' : 'Make Audio';
   }
   function mode(text) {
     pasting = text;
@@ -106,25 +113,31 @@
     $('status').classList.add('hidden'); $('links').classList.add('hidden'); refresh();
     if (text) $('text').focus();
   }
-  function setFile(path) {            // called from Python too (drag and drop)
-    mode(false); file = path; $('link').value = '';
-    $('name').textContent = path.split(/[\\/]/).pop();
-    $('choose').textContent = 'choose a different file…';
+  function setFiles(paths) {          // called from Python too (drag and drop)
+    mode(false); files = paths; $('link').value = '';
+    const names = paths.map(p => p.split(/[\\/]/).pop());
+    $('name').textContent = names.length > 1 ? names.length + ' documents' : names[0];
+    $('list').textContent = names.length > 1 ? names.join(', ') : '';
+    $('list').classList.toggle('hidden', names.length < 2);
+    $('choose').textContent = 'choose different files…';
     $('status').classList.add('hidden'); $('links').classList.add('hidden'); refresh();
   }
-  async function choose() { const p = await pywebview.api.choose(); if (p) setFile(p); }
+  async function choose() { const p = await pywebview.api.choose(); if (p && p.length) setFiles(p); }
   function go() {
     $('go').classList.add('hidden'); $('working').classList.remove('hidden');
     $('status').classList.add('hidden'); $('links').classList.add('hidden');
     $('fill').style.width = '0'; $('progress').textContent = 'Reading the document…';
     if (pasting) pywebview.api.start_text($('text').value, $('title').value.trim());
-    else pywebview.api.start($('link').value.trim() || file, $('pages').value.trim());
+    else pywebview.api.start($('link').value.trim() || files, $('pages').value.trim());
   }
   function progress(pct, text) { $('fill').style.width = pct + '%'; $('progress').textContent = text; }
   function done(ok, text, playLabel) {
     $('working').classList.add('hidden'); $('go').classList.remove('hidden');
     $('status').textContent = text; $('status').className = 'status' + (ok === false ? ' bad' : '');
-    if (ok) { $('play').textContent = playLabel; $('links').classList.remove('hidden'); }
+    if (ok) {
+      $('play').textContent = playLabel; $('play').classList.toggle('hidden', !playLabel);
+      $('links').classList.remove('hidden');
+    }
   }
   const d = $('drop');
   ['dragenter', 'dragover'].forEach(e => document.addEventListener(e, () => d.classList.add('over')));

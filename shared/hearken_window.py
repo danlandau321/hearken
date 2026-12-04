@@ -44,21 +44,30 @@ class Api:
         self.window = None
         self.process = None
         self.result = None
+        self.stopped = False
 
     def js(self, call: str, *args):
         self.window.evaluate_js(f"{call}({', '.join(json.dumps(a) for a in args)})")
 
     def choose(self):
         picked = self.window.create_file_dialog(
-            webview.FileDialog.OPEN, file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
-        return picked[0] if picked else None
+            webview.FileDialog.OPEN, allow_multiple=True,
+            file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
+        return list(picked) if picked else []
 
-    def start(self, source, pages):
-        if not re.match(r"https?://", source, re.I):
-            source = os.path.expanduser(source.strip("\"'"))
-            if not os.path.isfile(source):
-                return self.js("done", False, "That isn't a web address (URL) or a file on this computer.", "")
-        threading.Thread(target=self._run, args=(source, pages), daemon=True).start()
+    def start(self, sources, pages):
+        """sources: one web address or file path, or a list of files to do one after another."""
+        if isinstance(sources, str):
+            sources = [sources]
+        checked = []
+        for source in sources:
+            if not re.match(r"https?://", source, re.I):
+                source = os.path.expanduser(source.strip("\"'"))
+                if not os.path.isfile(source):
+                    return self.js("done", False, "That isn't a web address (URL) or a file on this computer.", "")
+            checked.append(source)
+        threading.Thread(target=self._run, args=(checked, pages if len(checked) == 1 else ""),
+                         daemon=True).start()
 
     def start_text(self, text, title):
         """Pasted text: save it as a text file named for the audio, then read that."""
@@ -72,9 +81,42 @@ class Api:
             name = re.sub(r"[^\w' -]+", " ", " ".join(first.split()[:7])).strip() or "Pasted text"
         source = Path(tempfile.mkdtemp(prefix="hearken-")) / (name[:80].strip() + ".txt")
         source.write_text(text, encoding="utf-8")
-        threading.Thread(target=self._run, args=(str(source), ""), daemon=True).start()
+        threading.Thread(target=self._run, args=([str(source)], ""), daemon=True).start()
 
-    def _run(self, source, pages):
+    def _run(self, sources, pages):
+        """Make one audio file per source, in order."""
+        self.stopped = False
+        n, saved, failed, detail = len(sources), [], [], ""
+        for i, source in enumerate(sources):
+            if self.stopped:
+                break
+            code, path, lines = self._run_one(source, pages, i, n)
+            if code == 0 and path:
+                saved.append(path)
+                detail = next((l for l in reversed(lines) if "minutes of audio" in l), "").split(",")[0].strip()
+            elif not self.stopped and not (code < 0 or code == 15):
+                why = next((l for l in reversed(lines) if "speaking:" not in l), "Something went wrong.")
+                failed.append((Path(source).name, why))
+        if saved:
+            self.result = saved[-1]
+        if n == 1:
+            if saved:
+                self.js("done", True, f"Done. {detail} — saved to your Desktop.", player_name(self.result))
+            elif failed:
+                self.js("done", False, failed[0][1], "")
+            else:
+                self.js("done", None, "Stopped.", "")
+            return
+        text = f"{len(saved)} of {n} audio files saved to your Desktop."
+        if len(saved) == n:
+            text = f"Done. {'Both' if n == 2 else f'All {n}'} audio files are saved to your Desktop."
+        elif self.stopped:
+            text = "Stopped. " + text
+        if failed:
+            text += " Couldn't do: " + "; ".join(f"{name} ({why})" for name, why in failed)
+        self.js("done", True if saved else (None if self.stopped else False), text, "")
+
+    def _run_one(self, source, pages, index, total):
         desktop = Path.home() / "Desktop"
         cmd = ENGINE + [source, "--out", str(desktop if desktop.is_dir() else Path.home())]
         if pages:
@@ -83,6 +125,11 @@ class Api:
         env["PYTHONIOENCODING"] = "utf-8"
         if MAC:
             env["PATH"] = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        which = f"Document {index + 1} of {total}: " if total > 1 else ""
+
+        def show(pct, text):
+            self.js("progress", round((index + pct / 100) / total * 100), which + text)
+        show(0, "Reading the document…")
         self.process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         env=env, text=True, encoding="utf-8", errors="replace",
                                         **NO_WINDOW)
@@ -98,24 +145,17 @@ class Api:
                 lines.append(line)
                 m = re.search(r"(\d+)%.*?(about\s+[\d.]+ min left)?\s*$", line)
                 if "speaking:" in line and m:
-                    self.js("progress", int(m.group(1)), "Speaking… " + (m.group(2) or ""))
+                    show(int(m.group(1)), "Speaking… " + (m.group(2) or ""))
                 elif "words" in line:
-                    self.js("progress", 0, "Loading the voice…")
+                    show(0, "Loading the voice…")
             else:
                 buf += ch
         code = self.process.wait()
         saved = next((l for l in reversed(lines) if l.startswith(("Saved ", "Replaced "))), None)
-        if code == 0 and saved:
-            self.result = Path(saved.split(" ", 1)[1])
-            detail = next((l for l in reversed(lines) if "minutes of audio" in l), "").split(",")[0]
-            self.js("done", True, f"Done. {detail} — saved to your Desktop.", player_name(self.result))
-        elif code < 0 or code == 15:
-            self.js("done", None, "Stopped.", "")
-        else:
-            last = next((l for l in reversed(lines) if "speaking:" not in l), "Something went wrong.")
-            self.js("done", False, last, "")
+        return code, (Path(saved.split(" ", 1)[1]) if saved else None), lines
 
     def stop(self):
+        self.stopped = True
         if self.process and self.process.poll() is None:
             self.process.terminate()
 
@@ -166,12 +206,13 @@ def main():
     window.events.shown += come_forward
 
     def on_drop(event):
-        files = event["dataTransfer"]["files"]
-        path = files[0].get("pywebviewFullPath") if files else None
-        if path and path.lower().endswith(READABLE):
-            api.js("setFile", path)
-        elif path:
-            api.js("done", False, f"{Path(path).name} is not a PDF or Word document.", "")
+        paths = [f.get("pywebviewFullPath") for f in event["dataTransfer"]["files"]]
+        paths = [p for p in paths if p]
+        good = [p for p in paths if p.lower().endswith(READABLE)]
+        if good:
+            api.js("setFiles", good)
+        elif paths:
+            api.js("done", False, f"{Path(paths[0]).name} is not a PDF or Word document.", "")
 
     def bind(win):
         come_forward()
