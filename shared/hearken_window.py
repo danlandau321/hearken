@@ -60,6 +60,20 @@ class Api:
                 return self.js("done", False, "That isn't a web address (URL) or a file on this computer.", "")
         threading.Thread(target=self._run, args=(source, pages), daemon=True).start()
 
+    def start_text(self, text, title):
+        """Pasted text: save it as a text file named for the audio, then read that."""
+        import tempfile
+        text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if len(text.split()) < 3:
+            return self.js("done", False, "Paste some text first.", "")
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", title).strip(" .")
+        if not name:
+            first = next(l for l in text.splitlines() if l.strip())
+            name = re.sub(r"[^\w' -]+", " ", " ".join(first.split()[:7])).strip() or "Pasted text"
+        source = Path(tempfile.mkdtemp(prefix="hearken-")) / (name[:80].strip() + ".txt")
+        source.write_text(text, encoding="utf-8")
+        threading.Thread(target=self._run, args=(str(source), ""), daemon=True).start()
+
     def _run(self, source, pages):
         desktop = Path.home() / "Desktop"
         cmd = ENGINE + [source, "--out", str(desktop if desktop.is_dir() else Path.home())]
@@ -93,7 +107,7 @@ class Api:
         saved = next((l for l in reversed(lines) if l.startswith(("Saved ", "Replaced "))), None)
         if code == 0 and saved:
             self.result = Path(saved.split(" ", 1)[1])
-            detail = next((l for l in lines if "minutes of audio" in l), "").split(",")[0]
+            detail = next((l for l in reversed(lines) if "minutes of audio" in l), "").split(",")[0]
             self.js("done", True, f"Done. {detail} — saved to your Desktop.", player_name(self.result))
         elif code < 0 or code == 15:
             self.js("done", None, "Stopped.", "")

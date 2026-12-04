@@ -25,6 +25,8 @@ You only do steps 3 and 4 the first time.
 3. Click the gold **Make Audio** button. Wait while it works. A long document takes several minutes.
 4. When it says "Done", click **Play**. The audio file is also saved on your Desktop, so you can copy it to your phone.
 
+To hear text you have copied, such as an article on a web page, click **or paste text instead**, paste it in, and click Make Audio. If the document has columns, tables or footnotes, use the file itself instead of pasting.
+
 To hear only part of a book, type the page numbers (for example 3-5) in the **Pages** box before clicking Make Audio.
 
 Questions or problems? Contact Dan at dan@danlandau.net.

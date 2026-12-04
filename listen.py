@@ -240,6 +240,16 @@ def _join_lines(text: str) -> str:
     return out
 
 
+def _unwrap(block: str) -> str:
+    """Text wrapped at a fixed width (every line about the same length) is one
+    paragraph, so its line breaks are not sentence ends."""
+    lines = [l.strip() for l in block.splitlines() if l.strip()]
+    body = [len(l) for l in lines[:-1]]
+    if len(lines) >= 3 and min(body) >= 45 and max(body) - min(body) <= 22:
+        return " ".join(lines)
+    return block
+
+
 def _looks_like_heading(text: str) -> bool:
     return len(text) < 100 and text.isupper() and len(re.findall(r"[A-Z]{2,}", text)) >= 2 \
         and not text.endswith((".", ",", ";"))
@@ -253,7 +263,8 @@ def extract_document(path: Path):
     if suffix in TEXT_TYPES:
         raw = path.read_text(encoding="utf-8", errors="replace")
         for block in re.split(r"\n\s*\n", raw):
-            text = _join_lines(block)
+            block = re.sub(r"\[R\d+ ?: ?page \d+\]", "", block)   # Reprint page markers
+            text = _join_lines(_unwrap(block))
             if text:
                 paras.append(["heading" if _looks_like_heading(text) else "text", text])
     else:
