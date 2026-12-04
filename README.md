@@ -6,7 +6,7 @@
 
 ## What it is
 
-A small app for Windows and Mac that turns Bible Student documents into audio. I drop in a PDF or Word document (or paste a link), optionally pick the pages, and it gives me an MP3 I can listen to.
+A small app for Windows and Mac that turns Bible Student documents into audio. I drop in one or more PDFs or Word documents (or paste a link or the text itself), optionally pick the pages, and it gives me an MP3 for each that I can listen to.
 
 It reads the text in the right order even on two- and three-column pages, skips page headers, footnotes and tables, and says references the way a person would. "Heb 10:35-38 KJV" becomes "Hebrews ten, thirty-five through thirty-eight, King James Version", and "R2792:3" becomes "Reprint twenty-seven ninety-two, paragraph three".
 

@@ -15,7 +15,7 @@ That installs the tools and adds the `hearken` command for Terminal. To try the 
 
 ## Using it
 
-- **App:** open Hearken, drop in a PDF or Word document (or paste a web address or file path), optionally type pages, press Make Audio. The MP3 goes to the Desktop.
+- **App:** open Hearken, drop in a PDF or Word document (or paste a web address or file path), optionally type pages, press Make Audio. The MP3 goes to the Desktop. Drop in several documents at once to get one MP3 for each. Or click "paste text instead" to hear text copied from a web page.
 - **Terminal:** `hearken file.pdf`, `hearken book.pdf 3-5`, `hearken https://example.org/file.pdf "pages 10-12"`.
 
 | Option | What it does |
@@ -56,7 +56,7 @@ These live in `refs.py` (references) and `listen.py` (everything else).
 ## How the apps are built
 
 - `shared/` holds one window for both systems (`index.html` is the screen, `hearken_window.py` connects it to the engine).
-- It uses the "lean" voice engine (`--engine lean`): the same Kokoro voice played by ONNX Runtime instead of PyTorch, which makes the app far smaller. `requirements-lean.txt` lists what it needs.
+- It uses the "lean" voice engine (`--engine lean`): the same Kokoro voice played by ONNX Runtime instead of PyTorch, which makes the app far smaller. The voice file is the compact one (`kokoro-v1.0.int8.onnx`, 92 MB), which on my Mac makes audio about 8 times faster than it plays. `requirements-lean.txt` lists what it needs.
 - `shared/Hearken.spec` packages it with PyInstaller; `shared/hearken.iss` makes the Windows installer.
 - GitHub builds, tests and publishes both apps: Actions tab > "Build apps" > Run workflow. The downloads appear on the Releases page, and the links in DOWNLOAD.md always point at the newest ones.
 - `tests/smoke.py` is the check the build runs: a two-column PDF, a Word file and a short MP3.
