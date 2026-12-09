@@ -39,6 +39,30 @@ def player_name(mp3: Path) -> str:
     return "Play"
 
 
+def on_window_thread(window, fn):
+    """Windows: run fn on the thread that owns the window and wait for its answer.
+
+    Button clicks reach Python on a background thread. pywebview's Windows code
+    opens the file picker on whatever thread calls it, and a picker opened from a
+    background thread can lock up the whole window ("Not Responding") for good.
+    See https://github.com/r0x0r/pywebview/issues/1823. On a Mac this just runs fn."""
+    form = getattr(window, "native", None)
+    if os.name != "nt" or form is None or not form.InvokeRequired:
+        return fn()
+    from System import Func, Type          # pythonnet, which pywebview uses on Windows
+    box = {}
+
+    def run():
+        try:
+            box["value"] = fn()
+        except Exception as e:             # hand the error back to the calling thread
+            box["error"] = e
+    form.Invoke(Func[Type](run))
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
 class Api:
     def __init__(self):
         self.window = None
@@ -50,9 +74,11 @@ class Api:
         self.window.evaluate_js(f"{call}({', '.join(json.dumps(a) for a in args)})")
 
     def choose(self):
-        picked = self.window.create_file_dialog(
-            webview.FileDialog.OPEN, allow_multiple=True,
-            file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
+        def pick():
+            return self.window.create_file_dialog(
+                webview.FileDialog.OPEN, allow_multiple=True,
+                file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
+        picked = on_window_thread(self.window, pick)
         return list(picked) if picked else []
 
     def start(self, sources, pages):

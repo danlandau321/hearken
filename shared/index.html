@@ -16,6 +16,7 @@
     width: 100%; padding: 18px 10px; text-align: center; border-radius: 14px;
     border: 1.5px dashed rgba(255,255,255,.35); background: rgba(255,255,255,.07);
   }
+  .drop { cursor: pointer; }
   .drop.over { border-color: #ffc85c; background: rgba(255,255,255,.16); }
   .drop svg { width: 28px; height: 28px; stroke: #ffc85c; fill: none; stroke-width: 1.6; }
   .drop .name { font-weight: 600; font-size: 14px; margin: 6px 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -60,11 +61,11 @@
   <div class="tag">Turns Bible Student documents into audio you can listen to.</div>
 
   <div id="filemode">
-  <div class="drop" id="drop">
+  <div class="drop" id="drop" onclick="choose()">
     <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
     <div class="name" id="name">Drop PDF or Word documents here</div>
     <div class="hint hidden" id="list" style="margin:0 0 4px"></div>
-    <button class="gold" id="choose" onclick="choose()">or choose files…</button>
+    <button class="gold" id="choose">or choose files…</button>
   </div>
 
   <input id="link" placeholder="…or paste a web address (URL) or file path" oninput="refresh()">
@@ -122,7 +123,13 @@
     $('choose').textContent = 'choose different files…';
     $('status').classList.add('hidden'); $('links').classList.add('hidden'); refresh();
   }
-  async function choose() { const p = await pywebview.api.choose(); if (p && p.length) setFiles(p); }
+  let choosing = false;                // one file window at a time
+  async function choose() {
+    if (choosing) return;
+    choosing = true;
+    try { const p = await pywebview.api.choose(); if (p && p.length) setFiles(p); }
+    finally { choosing = false; }
+  }
   function go() {
     $('go').classList.add('hidden'); $('working').classList.remove('hidden');
     $('status').classList.add('hidden'); $('links').classList.add('hidden');
