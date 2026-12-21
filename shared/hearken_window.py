@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import webview
@@ -21,6 +22,56 @@ ENGINE = [sys.executable, "--cli"] if FROZEN else [sys.executable, str(Path(__fi
 NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 READABLE = (".pdf", ".docx", ".doc", ".rtf", ".txt")
 MAC = sys.platform == "darwin"
+REPO = "danlandau321/hearken"
+DOWNLOAD_PAGE = f"https://github.com/{REPO}/blob/main/DOWNLOAD.md"
+VOICE_CHOICES = ("woman", "man")
+
+
+def this_version() -> str:
+    """The build's number, written into the app when it is packaged ("" when run from the code)."""
+    try:
+        return (HERE / "version.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _numbers(version: str):
+    return tuple(int(n) for n in re.findall(r"\d+", version))
+
+
+def newest_version() -> str:
+    """Ask GitHub for the newest published build. "" if it can't be reached.
+    curl comes first because it trusts the same certificates the computer does."""
+    url = f"https://api.github.com/repos/{REPO}/releases/latest"
+    body = ""
+    try:
+        r = subprocess.run(["curl", "-fsSL", "--max-time", "8", "-A", "Hearken", url],
+                           capture_output=True, text=True, **NO_WINDOW)
+        body = r.stdout if r.returncode == 0 else ""
+    except OSError:
+        pass
+    if not body:
+        try:
+            import urllib.request
+            req = urllib.request.Request(url, headers={"User-Agent": "Hearken"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                body = resp.read().decode("utf-8", "replace")
+        except Exception:
+            return ""
+    try:
+        return str(json.loads(body).get("tag_name") or "").lstrip("v")
+    except ValueError:
+        return ""
+
+
+def settings_file() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("APPDATA") or Path.home())
+    elif MAC:
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".config"
+    return base / "Hearken" / "settings.json"
 
 
 def player_name(mp3: Path) -> str:
@@ -39,28 +90,54 @@ def player_name(mp3: Path) -> str:
     return "Play"
 
 
-def on_window_thread(window, fn):
-    """Windows: run fn on the thread that owns the window and wait for its answer.
+PICKER = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::EnableVisualStyles()
+$d = New-Object Windows.Forms.OpenFileDialog
+$d.Title = 'Choose documents for Hearken'
+$d.Multiselect = $true
+$d.Filter = 'Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)|*.pdf;*.docx;*.doc;*.rtf;*.txt|All files (*.*)|*.*'
+if ($env:HEARKEN_PICKER_TEST) { $env:HEARKEN_PICKER_TEST; exit }
+$front = New-Object Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+if ($d.ShowDialog($front) -eq 'OK') { $d.FileNames }
+"""
 
-    Button clicks reach Python on a background thread. pywebview's Windows code
-    opens the file picker on whatever thread calls it, and a picker opened from a
-    background thread can lock up the whole window ("Not Responding") for good.
-    See https://github.com/r0x0r/pywebview/issues/1823. On a Mac this just runs fn."""
-    form = getattr(window, "native", None)
-    if os.name != "nt" or form is None or not form.InvokeRequired:
-        return fn()
-    from System import Func, Type          # pythonnet, which pywebview uses on Windows
-    box = {}
 
-    def run():
-        try:
-            box["value"] = fn()
-        except Exception as e:             # hand the error back to the calling thread
-            box["error"] = e
-    form.Invoke(Func[Type](run))
-    if "error" in box:
-        raise box["error"]
-    return box.get("value")
+def log(text: str):
+    """Keep a short diary beside the settings, so a tester can send it when something goes wrong."""
+    try:
+        f = settings_file().with_name("log.txt")
+        f.parent.mkdir(parents=True, exist_ok=True)
+        old = f.read_text(encoding="utf-8")[-20000:] if f.exists() else ""
+        f.write_text(f"{old}{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def windows_picker():
+    """Windows: show the "choose files" window from a separate little program.
+
+    Opening it from inside Hearken froze the whole window ("Not Responding") on one
+    tester's PC, first from a background thread (pywebview issue 1823) and then, in
+    build 7, from the window's own thread too. Windows loads other programs' add-ons
+    into whatever shows that window, and one of them can lock it up. Shown from
+    PowerShell, which is on every PC, nothing it does can freeze Hearken.
+    Returns the chosen paths, [] if none, or None if PowerShell could not be started."""
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", PICKER],
+            capture_output=True, creationflags=0x08000000)      # no black window
+    except OSError as e:
+        log(f"file picker: could not start PowerShell: {e}")
+        return None
+    out = r.stdout.decode("utf-8", "replace")
+    paths = [line.strip() for line in out.splitlines() if line.strip()]
+    if r.returncode != 0 or r.stderr.strip():
+        log(f"file picker: exit {r.returncode}: {r.stderr.decode('utf-8', 'replace').strip()[:500]}")
+        if not paths:
+            return None
+    return paths
 
 
 class Api:
@@ -69,16 +146,54 @@ class Api:
         self.process = None
         self.result = None
         self.stopped = False
+        self.voice = "woman"
 
     def js(self, call: str, *args):
         self.window.evaluate_js(f"{call}({', '.join(json.dumps(a) for a in args)})")
 
+    def settings(self):
+        """The voice picked last time, and this build's number."""
+        saved = {}
+        try:
+            saved = json.loads(settings_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        voice = saved.get("voice")
+        return {"voice": voice if voice in VOICE_CHOICES else "woman", "version": this_version()}
+
+    def remember(self, voice):
+        self.voice = voice if voice in VOICE_CHOICES else "woman"
+        try:
+            settings_file().parent.mkdir(parents=True, exist_ok=True)
+            settings_file().write_text(json.dumps({"voice": self.voice}),
+                                       encoding="utf-8")
+        except OSError:
+            pass
+
+    def check_for_update(self):
+        """Runs in the background when the window opens; says nothing unless there is one."""
+        mine = this_version()
+        if not mine:
+            return
+        newest = newest_version()
+        if newest and _numbers(newest) > _numbers(mine):
+            self.js("updateReady", newest)
+
+    def get_update(self):
+        import webbrowser
+        webbrowser.open(DOWNLOAD_PAGE)
+
     def choose(self):
-        def pick():
-            return self.window.create_file_dialog(
-                webview.FileDialog.OPEN, allow_multiple=True,
-                file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
-        picked = on_window_thread(self.window, pick)
+        if os.name == "nt":
+            picked = windows_picker()
+            if picked is not None:
+                return picked
+            self.js("done", False, "The file chooser would not open. Drag your document into "
+                                   "the box instead, or paste its location in the line below.", "")
+            return []
+        picked = self.window.create_file_dialog(
+            webview.FileDialog.OPEN, allow_multiple=True,
+            file_types=("Documents (*.pdf;*.docx;*.doc;*.rtf;*.txt)",))
         return list(picked) if picked else []
 
     def start(self, sources, pages):
@@ -145,6 +260,7 @@ class Api:
     def _run_one(self, source, pages, index, total):
         desktop = Path.home() / "Desktop"
         cmd = ENGINE + [source, "--out", str(desktop if desktop.is_dir() else Path.home())]
+        cmd += ["--voice", self.voice]
         if pages:
             cmd += ["--pages", pages]
         env = dict(os.environ)
@@ -245,6 +361,7 @@ def main():
         for name in ("dragenter", "dragstart", "dragover"):
             getattr(win.dom.document.events, name).__iadd__(DOMEventHandler(lambda e: None, True, True))
         win.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
+        threading.Thread(target=api.check_for_update, daemon=True).start()
 
     webview.start(bind, window)
 

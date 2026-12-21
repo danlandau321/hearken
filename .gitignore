@@ -10,3 +10,4 @@ models/
 dist/
 build/
 installer/
+shared/version.txt

@@ -6,7 +6,10 @@ from PyInstaller.utils.hooks import collect_all
 root = Path(SPECPATH).parent
 datas = [(str(root / "shared" / "index.html"), "shared"), (str(root / "shared" / "icon.png"), "shared"),
          (str(root / "models" / "kokoro-v1.0.int8.onnx"), "models"), (str(root / "models" / "voices-v1.0.bin"), "models")]
-binaries, hidden = [], ["listen", "refs"]
+datas.append((str(root / "names.txt"), "."))
+if (root / "shared" / "version.txt").is_file():        # written by the build; tells the app its own number
+    datas.append((str(root / "shared" / "version.txt"), "shared"))
+binaries, hidden = [], ["listen", "refs", "names"]
 for pkg in ("misaki", "spacy", "en_core_web_sm", "espeakng_loader", "kokoro_onnx", "phonemizer",
             "num2words", "onnxruntime", "docx", "webview", "pymupdf", "pymupdf4llm",
             "language_tags", "imageio_ffmpeg", "thinc", "srsly", "cymem", "preshed", "blis"):

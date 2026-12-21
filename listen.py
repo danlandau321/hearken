@@ -7,7 +7,7 @@ Steps:
   2. Clean it for listening: drop running headers/footers, page numbers,
      footnotes and footnote markers, figures, tables, captions, citations
      like [12] and the reference list; rejoin words hyphenated across lines.
-  3. Speak it with Kokoro (voice af_heart) in small chunks, streamed straight
+  3. Speak it with Kokoro (voice af_jessica) in small chunks, streamed straight
      into an MP3 so long documents never have to fit in memory.
   4. Save the MP3 into the "Listen" folder of Google Drive.
 """
@@ -26,12 +26,14 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
+import names
 from refs import speak_references
 
 DRIVE_FOLDER_NAME = "Listen"
 SAMPLE_RATE = 24000          # Kokoro's output rate
 MAX_CHUNK_CHARS = 350        # comfortably under Kokoro's 510-token limit
 MODEL_REPO = "hexgrad/Kokoro-82M"
+VOICES = {"woman": "af_jessica", "man": "am_onyx"}
 
 SKIP_CLASSES = {"page-header", "page-footer", "footnote", "picture",
                 "formula", "table", "caption"}
@@ -465,11 +467,11 @@ def split_chunks(text: str, limit: int = MAX_CHUNK_CHARS):
     return chunks
 
 
-def _model_cached() -> bool:
+def _model_cached(voice: str) -> bool:
     hub = Path(os.environ.get("HF_HOME", Path.home() / ".cache/huggingface")) / "hub"
     snap = hub / ("models--" + MODEL_REPO.replace("/", "--")) / "snapshots"
     return bool(glob.glob(str(snap / "*" / "*.pth"))) and \
-        bool(glob.glob(str(snap / "*" / "voices" / "*.pt")))
+        bool(glob.glob(str(snap / "*" / "voices" / f"{voice}.pt")))
 
 
 def app_folder() -> Path:
@@ -527,10 +529,11 @@ def make_voice(engine: str, voice: str, speed: float):
         if not LEAN_MODEL.is_file() or not LEAN_VOICES.is_file():
             sys.exit(f"The voice files are missing from {LEAN_MODEL.parent}.")
         g2p = en.G2P(trf=False, british=False, fallback=espeak.EspeakFallback(british=False))
+        names.teach(g2p.lexicon)
         kokoro = Kokoro(str(LEAN_MODEL), str(LEAN_VOICES))
 
         def lean_chunk(text):
-            phonemes, _ = g2p(text)
+            phonemes, _ = g2p(names.calm_capitals(text, g2p.lexicon))
             if not phonemes.strip():
                 return []
             audio, _rate = kokoro.create(phonemes, voice=voice, speed=speed, is_phonemes=True)
@@ -538,19 +541,36 @@ def make_voice(engine: str, voice: str, speed: float):
         return lean_chunk
 
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
-    if _model_cached():
+    if _model_cached(voice):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")   # no network once downloaded
     from kokoro import KPipeline
     pipeline = KPipeline(lang_code="a", repo_id=MODEL_REPO)
+    names.teach(pipeline.g2p.lexicon)
 
     def full_chunk(text):
         return [r.audio.detach().cpu().numpy()
-                for r in pipeline(text, voice=voice, speed=speed, split_pattern=None)
+                for r in pipeline(names.calm_capitals(text, pipeline.g2p.lexicon), voice=voice, speed=speed, split_pattern=None)
                 if r.audio is not None]
     return full_chunk
 
 
-def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float, engine: str = "full"):
+def end_chime():
+    """Two soft bell notes, so the end of one recording doesn't run into the next."""
+    import numpy as np
+    t = np.arange(int(1.8 * SAMPLE_RATE)) / SAMPLE_RATE
+
+    def bell(freq, start):
+        since = np.clip(t - start, 0, None)
+        ring = np.sin(2 * np.pi * freq * t) + 0.35 * np.sin(2 * np.pi * 2 * freq * t)
+        return ring * np.exp(-3.2 * since) * np.clip(since / 0.008, 0, 1)
+    sound = 0.16 * (bell(659.26, 0.0) + bell(523.25, 0.38))        # E, then C below it
+    sound[-1200:] *= np.linspace(1, 0, 1200)
+    quiet = lambda s: np.zeros(int(s * SAMPLE_RATE))               # noqa: E731
+    return np.concatenate([quiet(0.7), sound, quiet(0.8)]).astype("float32")
+
+
+def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float, engine: str = "full",
+               chime: bool = True):
     """Speak every paragraph and stream the audio into an MP3. Returns seconds."""
     import numpy as np
 
@@ -609,6 +629,10 @@ def synthesize(paras, mp3_path: Path, title: str, voice: str, speed: float, engi
             print(f"\r  speaking: chunk {i}/{len(jobs)}  {100 * done // total_chars:3d}%  "
                   f"audio {samples / SAMPLE_RATE / 60:5.1f} min  "
                   f"about {eta / 60:4.1f} min left ", end="", flush=True)
+        if chime:
+            pcm = (end_chime() * 32767).astype("<i2")
+            ffmpeg.stdin.write(pcm.tobytes())
+            samples += len(pcm)
     finally:
         ffmpeg.stdin.close()
         rc = ffmpeg.wait()
@@ -707,7 +731,9 @@ def main():
     ap.add_argument("page_range", nargs="?", metavar="pages",
                     help="optional pages, e.g. 3-5 (same as --pages)")
     ap.add_argument("--out", type=Path, help="save the MP3 in this folder instead of Google Drive")
-    ap.add_argument("--voice", default="af_heart", help="Kokoro voice (default: af_heart)")
+    ap.add_argument("--voice", default="woman",
+                    help="woman, man, or any Kokoro voice name (default: woman)")
+    ap.add_argument("--no-chime", action="store_true", help="leave off the bell at the end")
     ap.add_argument("--speed", type=float, default=1.0, help="speaking speed, e.g. 1.2 (default: 1.0)")
     ap.add_argument("--pages", help="only these pages, as numbered on the page itself, e.g. 3-5 or 1-4,9")
     ap.add_argument("--file-pages", action="store_true",
@@ -717,6 +743,7 @@ def main():
     ap.add_argument("--keep-references", action="store_true", help="also read the reference list")
     ap.add_argument("--text", action="store_true", help="just print the cleaned text; make no audio")
     args = ap.parse_args()
+    args.voice = VOICES.get(args.voice.lower(), args.voice)
 
     download_dir = None
     if re.match(r"https?://", args.pdf, re.I):
@@ -791,7 +818,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp_mp3 = Path(tmp) / "out.mp3"
         t0 = time.time()
-        seconds = synthesize(paras, tmp_mp3, title, args.voice, args.speed, args.engine)
+        seconds = synthesize(paras, tmp_mp3, title, args.voice, args.speed, args.engine,
+                             chime=not args.no_chime)
         existed = final.exists()
         shutil.copyfile(tmp_mp3, final)          # only a finished file reaches Drive
     size = final.stat().st_size / 1e6

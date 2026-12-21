@@ -34,6 +34,9 @@ jobs:
           curl -fsSL -o models/voices-v1.0.bin $MODELS/voices-v1.0.bin
       - name: Test the engine
         run: python tests/smoke.py
+      - name: Stamp the build number
+        shell: bash
+        run: echo "1.0.${{ github.run_number }}" > shared/version.txt
       - name: Package the app
         run: pyinstaller shared/Hearken.spec --noconfirm
       - name: Test the packaged app
@@ -73,6 +76,9 @@ jobs:
           curl -fsSL -o models/voices-v1.0.bin $MODELS/voices-v1.0.bin
       - name: Test the engine
         run: python tests/smoke.py
+      - name: Stamp the build number
+        shell: bash
+        run: echo "1.0.${{ github.run_number }}" > shared/version.txt
       - name: Package the app
         run: pyinstaller shared/Hearken.spec --noconfirm
       - name: Test the packaged app

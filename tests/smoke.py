@@ -36,6 +36,32 @@ def expect(text, *phrases):
             sys.exit(f"MISSING: {p!r}\n--- got\n{text}")
 
 
+def check_windows_picker():
+    """Windows only: the "choose files" window really opens, and hands back odd file names intact."""
+    import ctypes
+    import os
+    import time
+    sys.path.insert(0, str(ROOT / "shared"))
+    import hearken_window as hw
+    name = "C:\\Études bibliques\\Zion's Watch Tower.pdf"
+    os.environ["HEARKEN_PICKER_TEST"] = name
+    got = hw.windows_picker()
+    del os.environ["HEARKEN_PICKER_TEST"]
+    assert got == [name], f"file chooser handed back {got!r}"
+    p = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", hw.PICKER])
+    seen = False
+    for _ in range(60):
+        time.sleep(0.5)
+        if ctypes.windll.user32.FindWindowW(None, "Choose documents for Hearken"):
+            seen = True
+            break
+        if p.poll() is not None:
+            break
+    p.kill()
+    assert seen, "the file chooser window never appeared"
+    print("File chooser: ok")
+
+
 def main():
     import docx
     import pymupdf
@@ -75,10 +101,12 @@ def main():
     print("Word text: ok")
 
     out = tmp / "out"
-    log = run(str(word), "--out", str(out), "--engine", "lean")
+    log = run(str(word), "--out", str(out), "--engine", "lean", "--voice", "man")
     mp3 = out / "study.mp3"
     assert mp3.is_file() and mp3.stat().st_size > 20_000, f"no usable MP3\n{log}"
     print(f"Audio: ok ({mp3.stat().st_size // 1000} KB)")
+    if sys.platform == "win32" and len(sys.argv) == 1:
+        check_windows_picker()
     print("ALL CHECKS PASSED")
 
 
