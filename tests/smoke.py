@@ -62,6 +62,18 @@ def check_windows_picker():
     print("File chooser: ok")
 
 
+def check_whats_new():
+    """The download page carries a "What is new" sentence the update notice can show."""
+    sys.path.insert(0, str(ROOT / "shared"))
+    try:
+        import hearken_window as hw
+    except ImportError:
+        return print("Update notice: skipped (no window library here)")
+    news = hw.whats_new((ROOT / "DOWNLOAD.md").read_text(encoding="utf-8"))
+    assert news, 'DOWNLOAD.md needs a short first sentence after "What is new:"'
+    print(f"Update notice: ok (A newer Hearken is ready: {news}.)")
+
+
 def main():
     import docx
     import pymupdf
@@ -95,6 +107,7 @@ def main():
     d.add_paragraph("We have need of patience (1 Thess. 2:11; Rom. 2:4)")
     d.add_paragraph("If ever patient endurance was necessary it is necessary now. Let us "
                     "run with patience the race that is set before us, looking unto Jesus.")
+    d.core_properties.title = "Word Document"    # what Word stores; never the title we want
     d.save(word)
     expect(run(str(word), "--text"), "The Word of My Patience",
            "First Thessalonians two, eleven; Romans two, four")
@@ -105,8 +118,15 @@ def main():
     mp3 = out / "study.mp3"
     assert mp3.is_file() and mp3.stat().st_size > 20_000, f"no usable MP3\n{log}"
     print(f"Audio: ok ({mp3.stat().st_size // 1000} KB)")
+    tags = mp3.read_bytes()[:4000]
+    shown = any("The Word of My Patience".encode(e) in tags for e in ("utf-8", "utf-16-le"))
+    stale = any("Word Document".encode(e) in tags for e in ("utf-8", "utf-16-le"))
+    assert shown and not stale, "the audio player title is not the document's headline"
+    print("Audio title: ok")
     if sys.platform == "win32" and len(sys.argv) == 1:
         check_windows_picker()
+    if len(sys.argv) == 1:
+        check_whats_new()
     print("ALL CHECKS PASSED")
 
 

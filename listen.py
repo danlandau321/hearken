@@ -214,6 +214,91 @@ def clean_inline(text: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
+SMALL_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "nor",
+               "of", "on", "or", "the", "to", "upon", "with"}
+KEEP_CAPS = {"KJV", "RSV", "RV", "ASV", "NIV", "NAS", "NASB", "AD", "BC", "USA", "UK"}
+
+
+def _title_case(text: str) -> str:
+    words, out = text.split(), []
+    for i, word in enumerate(words):
+        core = word.strip("\"'“”‘’()[],.;:!?")
+        if any(c.isdigit() for c in core) or core in KEEP_CAPS \
+                or (len(core) > 1 and re.fullmatch(r"[IVXLC]+", core)):
+            out.append(word)                     # R4064, 12-20-26, KJV, VII stay as written
+            continue
+        low = word.lower()
+        opens = i == 0 or words[i - 1].endswith((":", ".", "?", "!", "—"))
+        if core.lower() in SMALL_WORDS and not opens and i != len(words) - 1:
+            out.append(low)
+            continue
+        out.append(re.sub(r"(?:^|(?<=[-—/]))([^a-z]*)([a-z])",
+                          lambda m: m.group(1) + m.group(2).upper(), low))
+    return " ".join(out)
+
+
+def written_title(text: str) -> str:
+    """The name shown in an audio player: as written on the page (R4064, not
+    "Reprint forty sixty-four"), with all-capitals turned into normal capitals."""
+    text = unicodedata.normalize("NFKC", text).replace("\u00ad", "")
+    text = re.sub(r"\s*\{\d{1,3}\}\s*", " ", text)       # "{1}" note markers
+    text = " ".join(text.split()).strip(" -–—_")
+    letters = [c for c in text if c.isalpha()]
+    if len(letters) > 3 and (sum(c.isupper() for c in letters) > 0.6 * len(letters)
+                             or not any(c.isupper() for c in letters)):
+        text = _title_case(text)
+    return re.sub(r"\br(?=\d{3,4}\b)", "R", text)
+
+
+EXTRA_RE = re.compile(r"""[\s_,-]*(?: \(\d+\)                       # "(1)" from a second download
+                           | \b(?:revision|rev|version|ver|draft)\.?\s*\d+(?:\.\d+)*
+                           | \bv\d+(?:\.\d+)*\b
+                           | \b(?:copy|final|draft)\b
+                           | [\s_-]+-\s*normal $ )""", re.I | re.X)
+
+
+def name_title(stem: str) -> str:
+    """A file name as a title, without the bookkeeping: "- Revision 4(1)", "copy"."""
+    tidy = stem.replace("_", " ")
+    while True:
+        cut = EXTRA_RE.sub("", tidy)
+        if cut == tidy:
+            break
+        tidy = cut
+    return written_title(tidy) or written_title(stem)
+
+
+def player_title(head, stem: str, page_label: str = "", reprint=None) -> str:
+    """What an audio player shows: the first page's headline, else the file
+    name; with the Reprint number in front when the document has one."""
+    title = head or (name_title(stem) + page_label)
+    if not re.search(r"\bR\d{3,4}\b", title):
+        m = re.search(r"\bR(\d{3,4})\b", stem, re.I)
+        number = reprint or (m and "R" + m.group(1))
+        if number:
+            title = f"{number} {title}"
+    return title
+
+
+PAGE_MARK = re.compile(r"\[?(R\d+) ?: ?page \d+\]?$", re.I)   # "[R2274 : page 74]"
+
+
+DATE_ONLY = re.compile(r"(?:[A-Z][a-z]{2,8}\.? \d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?|[\d/.-]+)\.?$")
+
+
+def headline(text: str):
+    """The text as a title, if it reads like a headline; otherwise None."""
+    t = written_title(text)
+    if PAGE_MARK.match(t) or DATE_ONLY.match(t):
+        return None                              # the file name says more than these
+    if text.strip().isupper() and re.search(r"\w\.$", t):
+        t = t[:-1]                               # "STRONG DELUSION." is a headline
+    if 3 <= len(t) <= 90 and len(t.split()) <= 14 and re.search(r"[A-Za-z]{3}", t) \
+            and not t.endswith((".", ",", ";", ":")):
+        return t
+    return None
+
+
 WORD_TYPES = {".docx", ".doc", ".rtf", ".odt"}
 TEXT_TYPES = {".txt", ".md"}
 
@@ -259,11 +344,15 @@ def _looks_like_heading(text: str) -> bool:
 
 def extract_document(path: Path):
     """Word documents and plain text: the words are already in reading order.
-    Headers, footers, footnotes and tables are left out."""
+    Headers, footers, footnotes and tables are left out. The title is the
+    headline that opens a Word document, if it has one (the title stored
+    inside the file is ignored: it is often just "Word Document")."""
     suffix = path.suffix.lower()
-    paras, title = [], None
+    paras, title, reprint = [], None, None
     if suffix in TEXT_TYPES:
         raw = path.read_text(encoding="utf-8", errors="replace")
+        m = re.match(r"\s*\[(R\d+) ?: ?page \d+\]", raw)
+        reprint = m and m.group(1)
         for block in re.split(r"\n\s*\n", raw):
             block = re.sub(r"\[R\d+ ?: ?page \d+\]", "", block)   # Reprint page markers
             text = _join_lines(_unwrap(block))
@@ -285,20 +374,19 @@ def extract_document(path: Path):
             else:
                 path_to_open = path
             document = docx.Document(str(path_to_open))
-            title = (document.core_properties.title or "").strip() or None
             for p in document.paragraphs:
                 text = _join_lines(p.text)
                 if not text:
                     continue
                 style = (p.style.name or "").lower() if p.style is not None else ""
                 heading = style.startswith(("heading", "title")) or _looks_like_heading(text)
-                if style.startswith("title") and title is None:
-                    title = text
+                if title is None and (all(PAGE_MARK.match(t) for _, t in paras)
+                                      or (style.startswith("title") and len(paras) < 5)):
+                    title = headline(p.text)
+                    m = PAGE_MARK.match(written_title(p.text))
+                    reprint = reprint or (m and m.group(1))
                 paras.append(["heading" if heading else "text", text])
-    out = _finish(paras)
-    if title is None:
-        title = next((t for k, t in out if k == "heading"), path.stem)
-    return clean_inline(title) or path.stem, out
+    return title, _finish(paras), reprint
 
 
 def fix_reading_order(boxes):
@@ -331,7 +419,9 @@ def fix_reading_order(boxes):
 
 
 def extract(pdf_path: Path, keep_references=False, pages=None):
-    """Return (title, [(kind, text), ...]) with kind in {'heading', 'text'}."""
+    """Return (title, [(kind, text), ...], reprint) with kind in {'heading', 'text'}.
+    title is the first page's headline, or None if it has none; reprint is the
+    Reprint number from a page marker above it ("R2274"), or None."""
     import pymupdf
     from pymupdf4llm.helpers import document_layout
 
@@ -381,7 +471,7 @@ def extract(pdf_path: Path, keep_references=False, pages=None):
     repeated = {k for k, n in seen.items() if n >= (2 if npages < 12 else 3)
                 and n >= 0.25 * npages}
 
-    paras, title, in_refs, last = [], None, False, None
+    paras, title, reprint, in_refs, last = [], None, None, False, None
     for it in items:
         text, cls = it["text"], it["cls"]
         if it["margin"] and (_norm_key(text) in repeated or PAGENUM_RE.match(text)):
@@ -400,8 +490,11 @@ def extract(pdf_path: Path, keep_references=False, pages=None):
             continue
         if not heading and len(text) < 200 and EMAIL_RE.search(text):
             continue                             # author e-mail lines
-        if cls == "title" and title is None:
-            title = text
+        if title is None and it["page"] == items[0]["page"] \
+                and (cls == "title" or (heading and all(k == "heading" for k, _ in paras))):
+            title = headline(text)               # the headline on the first page
+            m = PAGE_MARK.match(written_title(text))
+            reprint = reprint or (m and m.group(1).upper())
 
         if heading:
             if paras and paras[-1][0] == "heading" and last and last["page"] == it["page"] \
@@ -429,11 +522,7 @@ def extract(pdf_path: Path, keep_references=False, pages=None):
             text = re.sub(r"^[•●◦▪■□–\-*·○]\s*", "", text)
         paras.append(["text", text])
 
-    out = _finish(paras)
-
-    title = clean_inline(title or (doc.metadata or {}).get("title") or "") \
-        or pdf_path.stem
-    return title, out
+    return title, _finish(paras), reprint
 
 
 # --------------------------------------------------------------------------
@@ -790,9 +879,9 @@ def main():
 
     print(f"Reading {pdf.name} ...", file=sys.stderr)
     if is_pdf:
-        title, paras = extract(pdf, keep_references=args.keep_references, pages=pages)
+        title, paras, reprint = extract(pdf, keep_references=args.keep_references, pages=pages)
     else:
-        title, paras = extract_document(pdf)
+        title, paras, reprint = extract_document(pdf)
     words = sum(len(t.split()) for _, t in paras)
     if words < 20:
         if not is_pdf:
@@ -803,14 +892,16 @@ def main():
         sys.exit("Found almost no text in this PDF. It is probably a scan (pictures of "
                  "pages); it needs OCR before it can be read aloud.")
 
+    name = re.sub(r'[\\/:*?"<>|]+', " ", pdf.stem).strip() or "listen"
+    title = player_title(title, name, page_label, reprint)
     if args.text:
+        print(f"  Title in the audio player: {title}", file=sys.stderr)
         for kind, text in paras:
             print(("\n# " + text if kind == "heading" else text) + "\n")
         return
 
     out_dir = (args.out.expanduser() if args.out else drive_folder())
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = re.sub(r'[\\/:*?"<>|]+', " ", pdf.stem).strip() or "listen"
     final = out_dir / f"{name}{page_label}.mp3"
 
     print(f"  \"{title}\": {words:,} words, roughly {words / 165 / args.speed:.0f} "

@@ -23,7 +23,7 @@ You only do steps 3 and 4 the first time.
 1. Close Hearken if it is open.
 2. Follow the steps above for your computer again, from step 1. The new copy replaces the old one.
 
-What is new: a choice of a woman's or a man's voice, better pronunciation of Bible names, a soft bell at the end of each recording, and a notice inside Hearken whenever a newer version is out. After this update you will not need to check this page; Hearken will tell you.
+What is new: recordings now show a proper name in your audio player. Hearken uses the headline at the top of the document, with the Reprint number in front when there is one (for example "R2274 Strong Delusion"). If the document has no headline, it uses the file name.
 
 ## Using Hearken
 
@@ -38,7 +38,9 @@ To hear text you have copied, such as an article on a web page, click **or paste
 
 Before you click Make Audio you can choose a **Voice** (woman or man). Hearken remembers your choice. To listen faster, use the speed setting in your audio player. Every recording ends with a soft bell so you know it is over.
 
-When a newer version of Hearken is out, a gold box at the bottom of the window says "A newer Hearken is ready." Click **Get the update** and follow the steps on this page again. Your new copy replaces the old one.
+In your audio player, a recording is named for the headline at the top of the document. If the document has no headline, it is named for the file.
+
+When a newer version of Hearken is out, a gold box at the bottom of the window says "A newer Hearken is ready" and what is new in it. Click **Get the update** and follow the steps on this page again. Your new copy replaces the old one.
 
 To hear only part of a book, type the page numbers (for example 3-5) in the **Pages** box before clicking Make Audio.
 

@@ -39,8 +39,20 @@ def _numbers(version: str):
     return tuple(int(n) for n in re.findall(r"\d+", version))
 
 
-def newest_version() -> str:
-    """Ask GitHub for the newest published build. "" if it can't be reached.
+def whats_new(notes: str) -> str:
+    """The first sentence after "What is new:" on the download page, to show in
+    the update notice. "" if the page has none or it is too long to fit."""
+    m = re.search(r"^What is new:\s*(.+)$", notes or "", re.M | re.I)
+    if not m:
+        return ""
+    line = re.sub(r"[*_`]", "", m.group(1)).strip()
+    sentence = re.split(r"(?<=[a-z)])\.(?:\s|$)", line, maxsplit=1)[0].strip().rstrip(".")
+    return sentence if 8 <= len(sentence) <= 120 else ""
+
+
+def newest_version():
+    """Ask GitHub for the newest published build: (version, what is new).
+    ("", "") if it can't be reached.
     curl comes first because it trusts the same certificates the computer does."""
     url = f"https://api.github.com/repos/{REPO}/releases/latest"
     body = ""
@@ -57,11 +69,12 @@ def newest_version() -> str:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 body = resp.read().decode("utf-8", "replace")
         except Exception:
-            return ""
+            return "", ""
     try:
-        return str(json.loads(body).get("tag_name") or "").lstrip("v")
-    except ValueError:
-        return ""
+        latest = json.loads(body)
+        return str(latest.get("tag_name") or "").lstrip("v"), whats_new(str(latest.get("body") or ""))
+    except (ValueError, AttributeError):
+        return "", ""
 
 
 def settings_file() -> Path:
@@ -175,9 +188,9 @@ class Api:
         mine = this_version()
         if not mine:
             return
-        newest = newest_version()
+        newest, news = newest_version()
         if newest and _numbers(newest) > _numbers(mine):
-            self.js("updateReady", newest)
+            self.js("updateReady", newest, news)
 
     def get_update(self):
         import webbrowser

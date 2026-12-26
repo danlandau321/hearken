@@ -111,7 +111,7 @@
     <button class="gold" onclick="pywebview.api.reveal()">Show in folder</button>
   </div>
 
-  <div class="update hidden" id="update">A newer Hearken is ready.
+  <div class="update hidden" id="update"><span id="updatetext">A newer Hearken is ready.</span>
     <button class="gold" onclick="pywebview.api.get_update()">Get the update</button></div>
   <div class="foot">Questions or problems? Contact Dan at dan@danlandau.net.<span id="version"></span></div>
 
@@ -150,7 +150,10 @@
     finally { choosing = false; }
   }
   function remember() { pywebview.api.remember($('voice').value); }
-  function updateReady(version) { $('update').classList.remove('hidden'); }   // called from Python
+  function updateReady(version, news) {                                      // called from Python
+    if (news) $('updatetext').textContent = 'A newer Hearken is ready: ' + news + '.';
+    $('update').classList.remove('hidden');
+  }
   window.addEventListener('pywebviewready', async () => {
     const s = await pywebview.api.settings();
     $('voice').value = s.voice; remember();
